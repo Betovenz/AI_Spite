@@ -6,7 +6,7 @@
 // concurrent runs.
 
 import assert from "node:assert/strict";
-import { classifyFlowError } from "../server/runner.mjs";
+import { classifyFlowError, isModelAccessDenied } from "../server/runner.mjs";
 import { FLOW_VIDEO_MODELS, CONCURRENT_SAFE_MODELS } from "../shared/catalog.mjs";
 
 let failures = 0;
@@ -42,6 +42,12 @@ console.log("\nclassifyFlowError -> session class (drops the shared cookie/token
 check("bare HTTP 401", classifyFlowError("labs.google session expired (HTTP 401) — ล็อกอินใหม่") === "session");
 check("'cookie rejected'", classifyFlowError("cookie rejected (signed out or expired)") === "session");
 check("'unauthorized'", classifyFlowError("unauthorized: token invalid") === "session");
+
+console.log("\nPUBLIC_ERROR_MODEL_ACCESS_DENIED -> definitive, never a captcha/retry class");
+const denied = 'MZZa6b rejected — ["wrb.fr","MZZa6b",null,null,null,[7,null,[["type.googleapis.com/google.rpc.ErrorInfo",["PUBLIC_ERROR_MODEL_ACCESS_DENIED"]]]],"generic"]';
+check("detected from the real MZZa6b rejection", isModelAccessDenied(denied));
+check("not classified as captcha/rateLimit/session (would reload or retry)", classifyFlowError(denied) === null);
+check("a plain captcha error is not model access", !isModelAccessDenied("captcha token invalid"));
 
 console.log("\nCONCURRENT_SAFE_MODELS -> only R2V models, none of them I2V");
 check("every safe-model id resolves to a real catalog entry", CONCURRENT_SAFE_MODELS.every((id) => FLOW_VIDEO_MODELS.some((m) => m.id === id)), CONCURRENT_SAFE_MODELS.join(","));

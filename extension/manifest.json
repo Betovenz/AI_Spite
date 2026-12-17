@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BlueSPite",
-  "version": "0.6.0",
+  "version": "0.8.0",
   "description": "BlueSPite — ตัวกลางเชื่อม Shopee และ Google Flow เข้ากับเว็บ BlueSPite ที่รันบนเครื่องคุณ",
   "icons": {
     "16": "icons/bluespite-16.png",

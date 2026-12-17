@@ -344,7 +344,8 @@ async function route(req, res, url) {
     return json(res, 200, { command: cmd });
   }
   if (p === "/ext/result" && req.method === "POST") {
-    const body = await readJsonBody(req);
+    // A finished Flow concat can come back as an inline base64 clip.
+    const body = await readJsonBody(req, 256 * 1024 * 1024);
     ext.settle(body);
     pushState();
     return json(res, 200, { ok: true });
@@ -415,6 +416,7 @@ async function route(req, res, url) {
       characterMode: body.characterMode === "consistent" ? "consistent" : "random",
       imageModel: body.imageModel, aspect: body.aspect || "portrait",
       extraPrompt: body.extraPrompt || "",
+      projectId: body.projectId || "",
     });
     pushState();
     return json(res, 200, out);

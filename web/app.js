@@ -894,6 +894,7 @@ function renderSampleBox() {
     } else if (result?.url) {
       card.append(el("div", { className: "test-image-result" }, [
         result.characterImageUrl ? el("p", { className: "muted", textContent: "สร้างภาพตัวละครอ้างอิงก่อน แล้วจึงสร้าง Storyboard ด้านล่าง" }) : null,
+        result.warning ? el("p", { className: "muted", textContent: result.warning }) : null,
         el("img", { src: result.url, alt: "ผลทดสอบสร้างรูป Storyboard", loading: "lazy" }),
         el("a", { href: result.url, target: "_blank", rel: "noreferrer", className: "tag", textContent: "เปิดรูปเต็ม" }),
       ]));

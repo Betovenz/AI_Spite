@@ -36,8 +36,20 @@ import { join } from "node:path";
 import { ACTION } from "../shared/protocol.mjs";
 import * as store from "./store.mjs";
 import * as ext from "./ext-link.mjs";
-import * as flow from "./flow-client.mjs";
+// Flow's REST session endpoint now answers HTTP 410, so every Flow call goes
+// through Flow's own in-page RPCs via the extension (./flow-rpc.mjs). It keeps
+// flow-client.mjs's function names, so the steps below did not change shape.
+import * as flow from "./flow-rpc.mjs";
 import * as mediaStore from "./media-store.mjs";
+
+flow.configure({
+  rpc: async (rpcId, payload, { projectId = "", sourcePath = "/", signal, timeoutMs = 90_000 } = {}) => {
+    const result = await ext.command(ACTION.FLOW_RPC, { rpcId, payload, projectId, sourcePath }, timeoutMs, signal);
+    return result?.payload;
+  },
+  mintCaptcha: (action, projectId, signal) => mintFlowCaptcha(action, projectId, signal),
+  warn: (message) => store.log(message, "warn"),
+});
 
 // Continuous mode uses the selected video model for Original and every
 // Extended hop (Original -> Extended #1 -> Extended #2).
@@ -94,7 +106,10 @@ function isRecaptchaRejection(message = "") {
     || /recaptcha\s+(evaluation|assessment)\s+failed/i.test(message)
     || /\b403\b[^\n]{0,240}recaptcha/i.test(message)
     || /recaptcha[^\n]{0,240}\b403\b/i.test(message)
-    || /unusual activity/i.test(message);
+    || /unusual activity/i.test(message)
+    // The Flow tab lost its WIZ tokens (still loading, or parked on a sign-in
+    // page): the captcha path reloads the tab, which is exactly the fix.
+    || /page tokens missing/i.test(message);
 }
 
 const FLOW_QUOTA_ERROR_CODE = "FLOW_USER_QUOTA_REACHED";
@@ -127,6 +142,29 @@ function isFlowQuotaExhaustion(errorOrMessage = "") {
     || /PUBLIC_ERROR_USER_QUOTA_REACHED|USER_QUOTA_REACHED|quota (?:reached|exhausted)|insufficient (?:credits?|quota)|โควตา.*หมด/i.test(message);
 }
 
+// Flow refuses a model this account's tier does not include. Seen 2026-11-13 for
+// veo_3_1_r2v_lite_low_priority on a PAYGATE_TIER_ONE account (the free models
+// worked in September captures from a PAYGATE_TIER_TWO / Ultra account). Retrying
+// or opening a new room can never fix it, so it fails the job at once.
+const FLOW_MODEL_ACCESS_ERROR_CODE = "FLOW_MODEL_ACCESS_DENIED";
+
+function isModelAccessDenied(errorOrMessage = "") {
+  const code = typeof errorOrMessage === "object" ? String(errorOrMessage?.code || "") : "";
+  const message = typeof errorOrMessage === "object"
+    ? String(errorOrMessage?.message || errorOrMessage || "")
+    : String(errorOrMessage || "");
+  return code === FLOW_MODEL_ACCESS_ERROR_CODE || /PUBLIC_ERROR_MODEL_ACCESS_DENIED/i.test(message);
+}
+
+function modelAccessError(modelId = "") {
+  const error = new Error(
+    `บัญชี Google Flow นี้ไม่มีสิทธิ์ใช้โมเดล ${modelId || "ที่เลือก"} (PUBLIC_ERROR_MODEL_ACCESS_DENIED)`
+    + " — โมเดล \"ฟรี\" ใช้ได้เฉพาะบัญชี Ultra เลือกโมเดลวิดีโออื่นในหน้าตั้งค่า Prompt แล้วกดลองใหม่",
+  );
+  error.code = FLOW_MODEL_ACCESS_ERROR_CODE;
+  return error;
+}
+
 function flowQuotaError() {
   const error = new Error("โควตา Google Flow หมดหรือถึงขีดจำกัดแล้ว — เติมเครดิตหรือรอรอบโควตาใหม่ แล้วกดเริ่มคิวอีกครั้ง");
   error.code = FLOW_QUOTA_ERROR_CODE;
@@ -150,11 +188,6 @@ function sleep(ms, signal) {
   });
 }
 
-
-async function harvestFlowCookies(signal) {
-  const result = await ext.command(ACTION.FLOW_HARVEST_COOKIES, {}, 90_000, signal);
-  return [result?.cookieHeader].filter(Boolean);
-}
 
 async function mintFlowCaptcha(action, projectId, signal) {
   const result = await ext.command(ACTION.FLOW_MINT_CAPTCHA, { action, projectId }, 150_000, signal);
@@ -201,8 +234,7 @@ async function finalizeScenes({ scenes, orderNumber, model, session, signal, sto
   const merged = scenes.length === 1
     ? { mediaId: scenes[0].mediaName, url: scenes[0].url }
     : await flow.concatenateVideos({
-        accessToken: session.accessToken,
-        cookieHeader: session.cookieHeader,
+        projectId: session.projectId,
         mediaIds: scenes.map((scene) => scene.mediaName),
         clipSeconds: model.seconds,
         signal,
@@ -438,22 +470,11 @@ let lastRestRoomAt = 0;
 
 function invalidateSharedFlowSession() { sharedSession = null; }
 
-async function harvestFlowSession(signal) {
-  const candidates = await harvestFlowCookies(signal);
-  if (!candidates.length) throw new Error("BlueSPite Extension ยังอ่านคุกกี้ Google Labs ไม่ได้ — เปิด Flow แล้วล็อกอินก่อน");
-  // Same order the Python bridge used: the combined labs+google-sso cookie
-  // first, then the labs-only one, because the richer cookie can be present
-  // and still be rejected.
-  let lastError = null;
-  for (const cookieHeader of candidates) {
-    try {
-      return { cookieHeader, accessToken: await flow.getAccessToken(cookieHeader, signal) };
-    } catch (err) {
-      lastError = err;
-      store.log(`ขอ access token ด้วยคุกกี้ชุดหนึ่งไม่สำเร็จ — ${err.message}`, "warn");
-    }
-  }
-  throw lastError || new Error("ขอ access token ของ Google Labs ไม่สำเร็จ");
+// The in-page RPC path has no cookie or access token to harvest: every call runs
+// in the signed-in Flow tab. The session object stays so the retry plumbing
+// below keeps its shape.
+async function harvestFlowSession() {
+  return { cookieHeader: "", accessToken: await flow.getAccessToken() };
 }
 
 async function getSharedFlowSession(signal) {
@@ -557,6 +578,7 @@ async function withFlowErrorModel(captchaAction, session, attempt, label, signal
   try {
     return await attempt(captcha);
   } catch (err) {
+    if (isModelAccessDenied(err)) throw modelAccessError(options.videoModel);
     const cls = classifyFlowError(err.message);
     if (cls === "quota" && !creditFreeVideo) throw flowQuotaError();
     if ((cls === "quota" || cls === "freeCreditWarning") && creditFreeVideo) {
@@ -629,6 +651,7 @@ async function withRoomAutoRecovery(session, label, signal, attempt, onRoomSwitc
     } catch (err) {
       if (signal?.aborted || /ยกเลิก|cancelled/i.test(err.message)) throw err;
       if (isFlowQuotaExhaustion(err)) throw flowQuotaError();
+      if (isModelAccessDenied(err)) throw err.code === FLOW_MODEL_ACCESS_ERROR_CODE ? err : modelAccessError();
       // Once Flow accepted a media checkpoint, an ambiguous timeout/network
       // failure must only be reconciled by polling that same checkpoint. Never
       // switch room or resubmit it because that can spend credits twice.
@@ -680,7 +703,7 @@ async function pollUntilDone({ session, projectId, mediaName }, job, onChange, l
     }
     if (status.done) {
       try {
-        return await flow.resolveVideoUrl(session.cookieHeader, mediaName, signal);
+        return await flow.resolveVideoUrl(session.cookieHeader, mediaName, signal, projectId);
       } catch (error) {
         if (classifyFlowError(error.message) === "session") await refreshRunnerSession(session, signal);
         store.log(`${label}: วิดีโอเสร็จแล้ว กำลังรอ URL ดาวน์โหลด`, "info");
@@ -1337,8 +1360,9 @@ async function runJob(job, signal, onChange) {
   }
 }
 
-/** Standalone "🧪 ทดสอบสร้างรูป" preview — the same generateImage() call a real
- *  job's phase 1 makes, without any of the video steps after it. Costs credits. */
+/** Standalone "🧪 ทดสอบสร้างรูป" preview — the same upload + generateImage() steps
+ *  a real job's storyboard phase makes, without any of the video steps after it.
+ *  Costs credits. */
 async function testGenerateImage({ product, direction, characterMode, imageModel, aspect, extraPrompt, projectId }) {
   const shared = await loadShared();
   if (!product) throw new Error("เลือกสินค้าก่อน");
@@ -1374,7 +1398,7 @@ async function testGenerateImage({ product, direction, characterMode, imageModel
         prompt: characterPrompt, aspect: aspect || "portrait",
         model: imageModel || shared.DEFAULT_IMAGE_MODEL, referenceMediaIds: [], signal: null,
       }), `${label}: ภาพตัวละครอ้างอิง`, null);
-      if (!characterImage.url) characterImage = await flow.pollImageResult({ cookieHeader: session.cookieHeader, checkpoint: characterImage, signal: null });
+      if (!characterImage.url) characterImage = await flow.pollImageResult({ cookieHeader: session.cookieHeader, checkpoint: { ...characterImage, projectId: session.projectId }, signal: null });
       const characterMediaId = characterImage.mediaId || characterImage.pendingMediaName || "";
       if (!characterImage.url || !characterMediaId) throw new Error("Flow ไม่คืนรูปหรือ mediaId ของตัวละครอ้างอิง");
       session.mediaIds = [characterMediaId, session.mediaIds[0]].filter(Boolean);
@@ -1385,7 +1409,7 @@ async function testGenerateImage({ product, direction, characterMode, imageModel
       prompt: prompts.imagePrompt, aspect: aspect || "portrait",
       model: imageModel || shared.DEFAULT_IMAGE_MODEL, referenceMediaIds: session.mediaIds, signal: null,
     }), label, null);
-    if (!image.url) image = await flow.pollImageResult({ cookieHeader: session.cookieHeader, checkpoint: image, signal: null });
+    if (!image.url) image = await flow.pollImageResult({ cookieHeader: session.cookieHeader, checkpoint: { ...image, projectId: session.projectId }, signal: null });
     store.log(`ทดสอบสร้างรูปสำเร็จ: ${product.name}`, "info", { stage: "test-image.done", mediaId: image.mediaId });
     return {
       url: image.url, mediaId: image.mediaId || "", prompt: prompts.imagePrompt,
@@ -1402,5 +1426,5 @@ async function testGenerateImage({ product, direction, characterMode, imageModel
 
 export {
   runnerState, cancelJob, requestStop, startQueue, retryFailedJobs,
-  startQueueWithFailedFallback, testGenerateImage, classifyFlowError,
+  startQueueWithFailedFallback, testGenerateImage, classifyFlowError, isModelAccessDenied,
 };

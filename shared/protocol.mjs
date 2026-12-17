@@ -68,6 +68,11 @@ export const ACTION = {
   FLOW_MINT_CAPTCHA: "flow.mintCaptcha",        // bridge -> ext: { action } -> { token } via grecaptcha.enterprise in the real tab
   FLOW_REFRESH_CAPTCHA: "flow.refreshCaptcha",  // reload the Flow project context after unusual-activity rejection
   FLOW_EXTEND_SUBMIT: "flow.extendSubmit",      // submit the in-page fZytfe Extended-scene RPC
+  // labs.google/fx/api/auth/session now answers HTTP 410, so the cookie -> access
+  // token -> aisandbox REST path is gone. Every Flow call now runs as one of
+  // Flow's own in-page batchexecute RPCs (server/flow-rpc.mjs builds them):
+  // { rpcId, payload, projectId?, sourcePath? } -> parsed wrb.fr payload.
+  FLOW_RPC: "flow.rpc",
 };
 
 // Job lifecycle.

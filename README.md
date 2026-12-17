@@ -1,5 +1,24 @@
 # BlueSPite
 
+## Extension 0.8.0 — Flow ผ่าน RPC ในแท็บ
+
+`labs.google/fx/api/auth/session` ตอบ HTTP 410 แล้ว เส้นทางเดิม (คุกกี้ → access token → aisandbox REST) จึงใช้ไม่ได้
+ตอนนี้คิวทั้งหมดเรียก RPC `batchexecute` ของหน้า flow.google.com เอง ผ่าน extension (`ACTION.FLOW_RPC`)
+ส่วน payload/parser อยู่ที่ `server/flow-rpc.mjs` (ทดสอบด้วย `test/flow-rpc.test.mjs`)
+
+| ขั้น | RPC |
+|---|---|
+| สร้างโปรเจกต์ | `jHPbke` |
+| อัปโหลดรูปสินค้า (captcha `UPLOAD_IMAGE`) | `maseQ` |
+| สร้างภาพ Storyboard | `ogiZ0b` |
+| วิดีโอ R2V | `MZZa6b` |
+| เช็คสถานะ | `jwpduf` |
+| ลิงก์ภาพ/วิดีโอ | `as29s` |
+| Scene สำหรับ Extended | `rqZuUc` |
+| ต่อวิดีโอหลายฉาก | `GjQLTd` + `IxdSwd` (ยืนยันกับงานจริง 2026-11-13) |
+
+ต้องเปิดแท็บ flow.google.com ที่ล็อกอินไว้ และ reload extension ให้เป็น v0.8.0
+
 ## Version 0.2.0
 
 อัปเดต Flow pipeline จากเวอร์ชันที่ใช้งานใน AutoTik AI Studio:
@@ -341,7 +360,7 @@ acknowledge แบบ async" (คืนแค่ `{media, workflows}` ไม่�
 guard ทุกตัวเลยเป็น **version-stamped** (`__BSP_SHOPEE_DRIVER >= 2`) ไม่ใช่ boolean —
 ไม่งั้นตัวใหม่ที่ฉีดเข้าไปจะ `return` ทิ้งแล้วปล่อยให้ตัวเก่าตอบต่อ ซึ่งดีบักยากมาก
 
-**เช็คว่า reload ติดหรือยัง:** ดู version ที่ popup / มุมซ้ายล่างของเว็บ (ตอนนี้ควรเป็น **v0.5.0**)
+**เช็คว่า reload ติดหรือยัง:** ดู version ที่ popup / มุมซ้ายล่างของเว็บ (ตอนนี้ควรเป็น **v0.8.0**)
 
 ---
 

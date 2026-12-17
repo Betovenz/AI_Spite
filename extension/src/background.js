@@ -502,6 +502,105 @@ async function submitFlowExtendInPage(input) {
   }
 }
 
+// Runs inside flow.google.com's MAIN world: one generic batchexecute call using
+// the page's own WIZ tokens (at/bl/f.sid) and cookies. Flow moved off the old
+// labs.google session + aisandbox REST API (auth/session now answers HTTP 410),
+// so every Flow operation has to go through this in-page RPC channel.
+// Returns the raw `wrb.fr` payload for `rpcId` (already JSON-parsed).
+async function flowRpcInPage(input) {
+  const page = (typeof window !== "undefined" && window.WIZ_global_data) || {};
+  const at = String(page.SNlM0e || "");
+  const sid = String(page.FdrFJe || "");
+  const bl = String(page.cfb2h || "");
+  if (!at || !bl) return { ok: false, error: `page tokens missing at=${Boolean(at)} bl=${Boolean(bl)} url=${location.href}` };
+  const rpcId = String(input?.rpcId || "");
+  const sourcePath = String(input?.sourcePath || location.pathname || "/");
+  if (!/^[A-Za-z0-9]{4,12}$/.test(rpcId)) return { ok: false, error: "invalid rpcId" };
+  const freq = JSON.stringify([[[rpcId, JSON.stringify(input.payload), null, "generic"]]]);
+  const params = new URLSearchParams({
+    rpcids: rpcId,
+    "source-path": sourcePath,
+    bl,
+    hl: document.documentElement.lang || "en",
+    _reqid: String(Math.floor(Math.random() * 900000) + 100000),
+    rt: "c",
+  });
+  if (sid) params.set("f.sid", sid);
+
+  let text = "";
+  try {
+    const response = await fetch(`/_/AiSandboxAngularFrontend/data/batchexecute?${params}`, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+        "X-Same-Domain": "1",
+      },
+      body: `f.req=${encodeURIComponent(freq)}&at=${encodeURIComponent(at)}&`,
+    });
+    text = await response.text();
+    if (!response.ok) return { ok: false, error: `HTTP ${response.status}`, body: text.slice(0, 400) };
+  } catch (error) {
+    return { ok: false, error: String(error?.message || error) };
+  }
+
+  let frame;
+  const visit = (value) => {
+    if (frame !== undefined || !Array.isArray(value)) return;
+    if (value[0] === "wrb.fr" && value[1] === rpcId) { frame = value; return; }
+    for (const child of value) visit(child);
+  };
+  for (const rawLine of String(text).replace(/^\)\]\}'\s*/, "").split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line.startsWith("[")) continue;
+    try { visit(JSON.parse(line)); } catch { /* length-prefix or partial frame */ }
+    if (frame !== undefined) break;
+  }
+  if (frame === undefined) return { ok: false, error: `${rpcId} response frame missing`, body: text.slice(0, 400) };
+  if (typeof frame[2] !== "string") {
+    // An error frame carries no payload; the status details sit later in the frame.
+    return { ok: false, error: `${rpcId} rejected`, body: JSON.stringify(frame).slice(0, 400) };
+  }
+  try {
+    return { ok: true, payload: JSON.parse(frame[2]) };
+  } catch (error) {
+    return { ok: false, error: `parse failed: ${error?.message || error}`, body: frame[2].slice(0, 400) };
+  }
+}
+
+async function runFlowRpc(tabId, rpcId, payload, sourcePath) {
+  const out = await chrome.scripting.executeScript({
+    target: { tabId },
+    world: "MAIN",
+    func: flowRpcInPage,
+    args: [{ rpcId, payload, sourcePath }],
+  });
+  const result = out?.[0]?.result;
+  if (!result?.ok) {
+    const detail = String(result?.body || "").replace(/\s+/g, " ").slice(0, 300);
+    const message = `${result?.error || `${rpcId} failed`}${detail ? ` — ${detail}` : ""}`;
+    if (/PUBLIC_ERROR_USER_QUOTA_REACHED|USER_QUOTA_REACHED/i.test(message)) {
+      throw new Error(`FLOW_USER_QUOTA_REACHED: ${message}`);
+    }
+    throw new Error(message);
+  }
+  return result.payload;
+}
+
+const FLOW_RPC_ID = /^[A-Za-z0-9]{4,12}$/;
+
+/** Generic in-page RPC for the bridge (server/flow-rpc.mjs builds every payload).
+ *  Runs in the managed Flow tab; the project, when given, only decides which
+ *  project page the tab parks on — the WIZ tokens are account-wide. */
+async function flowRpc(data = {}) {
+  const rpcId = String(data.rpcId || "");
+  if (!FLOW_RPC_ID.test(rpcId)) throw new Error(`rpcId ไม่ถูกต้อง: ${rpcId}`);
+  const projectId = String(data.projectId || "").trim();
+  const tab = await ensureFlowProjectTab(FLOW_PROJECT_ID.test(projectId) ? projectId : "");
+  const sourcePath = typeof data.sourcePath === "string" && data.sourcePath.startsWith("/") ? data.sourcePath : "/";
+  return { payload: await runFlowRpc(tab.id, rpcId, data.payload ?? [], sourcePath) };
+}
+
 // ------------------------------------------------------------------ dispatch
 async function dispatch(command) {
   const { action, data } = command;
@@ -664,6 +763,9 @@ async function dispatch(command) {
       return result;
     }
 
+    case ACTION.FLOW_RPC:
+      return flowRpc(data || {});
+
     default:
       throw new Error(`ไม่รู้จักคำสั่ง ${action}`);
   }
@@ -698,6 +800,16 @@ async function loop() {
         continue;
       }
       if (!command) continue;   // poll window expired; immediately re-poll
+
+      // Flow RPCs are independent page fetches (polls, uploads, generations from
+      // many queue lanes). Running them one at a time made every lane wait behind
+      // the others' polls, so they settle on their own while the loop re-polls.
+      if (command.action === ACTION.FLOW_RPC) {
+        dispatch(command)
+          .then((result) => bridge.sendResult(command.id, result))
+          .catch((err) => bridge.sendError(command.id, err).catch(() => {}));
+        continue;
+      }
 
       try {
         const result = await dispatch(command);

@@ -29,7 +29,7 @@ function emptyDb() {
       // Generate defaults — set once on the "ตั้งค่า Prompt" page, applied to every
       // job queued from the scan page (per-product button or "ส่งสร้างวิดีโอทั้งหมด").
       defaultVideoModel: "veo_3_1_r2v_lite",
-      defaultImageModel: "NARWHAL",
+      defaultImageModel: "BELUGA",
       aspect: "portrait",
       characterMode: "random",       // "random" | "consistent"
       sceneMode: "independent",      // "independent" | "continuous"

@@ -1,0 +1,26 @@
+﻿
+# --- Cleanup & Security ---
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.key
+*.bat
+*.cmd
+.claude/
+.team/
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+dist/
+build/
+*.zip
+*.bak
+*.log
+*-logs.txt
+*.db
+*.db-shm
+*.db-wal
+*.sqlite*

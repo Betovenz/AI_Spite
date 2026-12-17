@@ -60,6 +60,7 @@ export const ACTION = {
   FLOW_MINT_CAPTCHA: "flow.mintCaptcha",
   FLOW_REFRESH_CAPTCHA: "flow.refreshCaptcha",
   FLOW_EXTEND_SUBMIT: "flow.extendSubmit",
+  FLOW_RPC: "flow.rpc",
 };
 
 // Job lifecycle.

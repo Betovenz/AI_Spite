@@ -13,7 +13,11 @@
 
 // ---------------------------------------------------------------- image models
 export const FLOW_IMAGE_MODELS = [
-  { id: "NARWHAL", label: "Nano Banana 2" },
+  // BELUGA is the image model key Flow's own UI sent on 2026-11-13
+  // (Flow 131169.har). NARWHAL answered NOT_FOUND on ogiZ0b the same day; the
+  // other two are not re-confirmed. flow-rpc.mjs falls back to BELUGA on NOT_FOUND.
+  { id: "BELUGA", label: "BELUGA (ค่าเริ่มต้นของ Flow ตอนนี้)" },
+  { id: "NARWHAL", label: "Nano Banana 2 (Flow ตอบ NOT_FOUND — จะใช้ BELUGA แทน)" },
   { id: "GEM_PIX_2", label: "Nano Banana Pro" },
   { id: "IMAGEN_3_5", label: "Imagen 4" },
 ];
@@ -53,7 +57,7 @@ export const FLOW_VIDEO_MODELS = [
 ];
 
 export const DEFAULT_VIDEO_MODEL = "veo_3_1_r2v_lite";
-export const DEFAULT_IMAGE_MODEL = "NARWHAL";
+export const DEFAULT_IMAGE_MODEL = "BELUGA";
 
 // How many jobs the queue runner is allowed to run at once. Each lane owns one
 // Flow room and runs its storyboard sequentially (image -> video -> image), so

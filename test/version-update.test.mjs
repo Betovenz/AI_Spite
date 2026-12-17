@@ -43,7 +43,9 @@ assert.equal(EXT_ACTION.FLOW_EXTEND_SUBMIT, SERVER_ACTION.FLOW_EXTEND_SUBMIT);
 assert.equal(EXT_ACTION.FLOW_REFRESH_CAPTCHA, SERVER_ACTION.FLOW_REFRESH_CAPTCHA);
 
 const manifest = JSON.parse(readFileSync(new URL("../extension/manifest.json", import.meta.url), "utf8"));
-assert.equal(manifest.version, "0.6.0");
+assert.equal(manifest.version, "0.8.0");
+assert.equal(SERVER_ACTION.FLOW_RPC, "flow.rpc");
+assert.equal(EXT_ACTION.FLOW_RPC, SERVER_ACTION.FLOW_RPC);
 assert.ok(manifest.host_permissions.includes("https://flow.google.com/*"));
 
 const backgroundSource = readFileSync(new URL("../extension/src/background.js", import.meta.url), "utf8");
