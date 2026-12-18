@@ -72,6 +72,7 @@
     'คัดลอก': 'Copy',
     'ล้าง log': 'Clear Log',
     'วิดีโอ': 'Video',
+    'คิว & ผลงาน': 'Queue & Results',
   };
   const PH = {
     'เช่น ครีมกันแดด, หูฟังบลูทูธ': 'e.g. sunscreen, bluetooth earbuds',
