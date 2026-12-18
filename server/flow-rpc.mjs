@@ -295,9 +295,11 @@ async function submitR2V({ projectId, recaptchaToken, prompt, videoModel, refere
   return { accepted: true, pendingMediaName: mediaName, mediaName, workflowId, batchId, seed };
 }
 
-// ------------------------------------------------------------------ poll (jwpduf)
+// ------------------------------------------------------------------ poll (iFxMud / jwpduf)
 function parsePollStatus(result, mediaName) {
-  const rows = Array.isArray(result?.[2]) ? result[2] : [];
+  const rows = Array.isArray(result?.[0]) && Array.isArray(result[0][0])
+    ? result[0]
+    : (Array.isArray(result?.[2]) ? result[2] : []);
   const row = rows.find((item) => Array.isArray(item) && item[0] === mediaName) || rows[0];
   const statusField = row?.[5]?.[8];
   const code = Array.isArray(statusField) ? Number(statusField[0]) : NaN;
@@ -313,10 +315,17 @@ function parsePollStatus(result, mediaName) {
 }
 
 async function pollStatus(_accessToken, projectId, mediaName, signal) {
-  const result = await rpc("jwpduf", [null, null, [[mediaName]]], {
-    projectId, sourcePath: projectPath(projectId), signal,
-  });
-  return parsePollStatus(result, mediaName);
+  try {
+    const result = await rpc("iFxMud", [[mediaName], null, null, [1]], {
+      projectId, sourcePath: projectPath(projectId), signal,
+    });
+    return parsePollStatus(result, mediaName);
+  } catch {
+    const result = await rpc("jwpduf", [null, null, [[mediaName]]], {
+      projectId, sourcePath: projectPath(projectId), signal,
+    });
+    return parsePollStatus(result, mediaName);
+  }
 }
 
 /** Signed flow-content.google video URL from as29s. */
